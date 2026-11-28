@@ -14,9 +14,11 @@ pub mod http_scheme;
 pub mod json;
 pub mod rest;
 pub mod store;
+pub mod ws;
 
 use crate::cache::*;
 use crate::rest::LVRest;
+use crate::ws::LVWS;
 
 type IterType = std::iter::Flatten<std::collections::hash_map::IntoValues<i32, Map>>;
 
@@ -201,4 +203,4 @@ impl LVCache {
 }
 
 tll::declare_channel_impl!(LVCache);
-tll::declare_channel_module!(LVCache, LVRest);
+tll::declare_channel_module!(LVCache, LVRest, LVWS);

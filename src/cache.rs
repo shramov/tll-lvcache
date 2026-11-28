@@ -169,15 +169,15 @@ pub fn string2field(f: &Field, value: &str) -> Result<Vec<u8>> {
 
 pub fn string2field_raw(f: &Field, value: &str) -> Result<Vec<u8>> {
     Ok(match &f.field_type {
-        Type::Int8 => value.parse::<i8>()?.to_le_bytes().to_vec(),
-        Type::Int16 => value.parse::<i16>()?.to_le_bytes().to_vec(),
-        Type::Int32 => value.parse::<i32>()?.to_le_bytes().to_vec(),
-        Type::Int64 => value.parse::<i64>()?.to_le_bytes().to_vec(),
-        Type::UInt8 => value.parse::<u8>()?.to_le_bytes().to_vec(),
-        Type::UInt16 => value.parse::<u16>()?.to_le_bytes().to_vec(),
-        Type::UInt32 => value.parse::<u32>()?.to_le_bytes().to_vec(),
-        Type::UInt64 => value.parse::<u64>()?.to_le_bytes().to_vec(),
-        Type::Double => value.parse::<f64>()?.to_le_bytes().to_vec(),
+        Type::Int8 => value.parse::<i8>()?.to_ne_bytes().to_vec(),
+        Type::Int16 => value.parse::<i16>()?.to_ne_bytes().to_vec(),
+        Type::Int32 => value.parse::<i32>()?.to_ne_bytes().to_vec(),
+        Type::Int64 => value.parse::<i64>()?.to_ne_bytes().to_vec(),
+        Type::UInt8 => value.parse::<u8>()?.to_ne_bytes().to_vec(),
+        Type::UInt16 => value.parse::<u16>()?.to_ne_bytes().to_vec(),
+        Type::UInt32 => value.parse::<u32>()?.to_ne_bytes().to_vec(),
+        Type::UInt64 => value.parse::<u64>()?.to_ne_bytes().to_vec(),
+        Type::Double => value.parse::<f64>()?.to_ne_bytes().to_vec(),
         _ => return Err(Error::from("Invalid field type")),
     })
 }

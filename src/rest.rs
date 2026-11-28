@@ -21,25 +21,25 @@ use crate::store::Storage;
 type IterType = std::iter::Flatten<std::collections::hash_map::IntoValues<i32, Map>>;
 
 #[derive(Default, Debug, Clone)]
-struct Filter {
-    msgid: i32,
-    offset: usize,
-    blob: Vec<u8>,
-    field: Option<Field>,
+pub struct Filter {
+    pub msgid: i32,
+    pub offset: usize,
+    pub blob: Vec<u8>,
+    pub field: Option<Field>,
 }
 
 #[derive(Default)]
-struct Client {
-    addr: u64,
-    seq: i64,
-    sent: usize,
-    iter: IterType,
-    filter: Option<Filter>,
+pub struct Client {
+    pub addr: u64,
+    pub seq: i64,
+    pub sent: usize,
+    pub iter: IterType,
+    pub filter: Option<Filter>,
 }
 
 #[repr(transparent)]
 #[derive(Debug, Default, Copy, Clone)]
-struct OpenMode(i64);
+pub struct OpenMode(i64);
 
 impl ToString for OpenMode {
     fn to_string(&self) -> String {
@@ -371,7 +371,7 @@ fn map_int_err(_: std::num::ParseIntError) -> Error {
 }
 
 impl Filter {
-    fn fill(&self, value: &str) -> Result<Filter> {
+    pub fn fill(&self, value: &str) -> Result<Filter> {
         let f = self.field.as_ref().ok_or(Error::from("Filter without field"))?;
         let blob = match &f.field_type {
             Type::Int8 => i8::from_str(value).map_err(map_int_err)?.to_ne_bytes()[..].to_vec(),
