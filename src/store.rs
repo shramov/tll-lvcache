@@ -70,7 +70,10 @@ impl Storage {
         let _cb = self.reader.callback_add_mut::<MapRef<'a>, ()>(&mut mapref, MsgMask::Data)?;
         self.reader.open(None)?;
         while self.reader.state() == State::Active {
-            self.reader.process()?;
+            if let Err(e) = self.reader.process() {
+                self.reader.close();
+                return Err(e);
+            }
         }
         self.reader.close();
         Ok(mapref.seq)
