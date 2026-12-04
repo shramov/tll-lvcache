@@ -31,7 +31,7 @@ impl Body {
 pub type MsgMap = im_rc::HashMap<Key, Rc<Body>>;
 pub type MapMap = std::collections::HashMap<i32, Map>;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MapParam {
     pub name: String,
     pub key: Vec<String>,
@@ -236,4 +236,30 @@ pub fn lookup_field(message: &tll::scheme::native::Message, fname: &str) -> Resu
     r.name = fname.to_owned();
     r.offset += offset;
     Ok(r)
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+
+    #[test]
+    fn test_params_simple() {
+        let cfg = tll::config::Config::from_values(&[("message.A", "a,b"), ("message.B", "c,d")]);
+        let r = parse_params(&cfg);
+        assert!(r.is_ok());
+        assert_eq!(r.unwrap(), [
+            MapParam{name: "A".to_string(), key: vec!["a".to_string(), "b".to_string()], erase: None},
+            MapParam{name: "B".to_string(), key: vec!["c".to_string(), "d".to_string()], erase: None},
+        ]);
+    }
+
+    #[test]
+    fn test_params_subtree() {
+        let cfg = tll::config::Config::from_values(&[("message.A.key", "a,b"), ("message.A.erase-key", "c"), ("message.A.erase-value", "10")]);
+        let r = parse_params(&cfg);
+        assert!(r.is_ok());
+        assert_eq!(r.unwrap(), [
+            MapParam{name: "A".to_string(), key: vec!["a".to_string(), "b".to_string()], erase: Some(("c".to_string(), "10".to_string()))},
+        ]);
+    }
 }
