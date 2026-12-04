@@ -1,5 +1,6 @@
 use std::ops::Deref;
 use std::rc::Rc;
+use std::str::FromStr;
 
 use bytes::BufMut;
 use tll::channel::{Message, OwnedMessage};
@@ -156,12 +157,13 @@ pub fn parse_params(config: &tll::config::Config) -> Result<Vec<MapParam>> {
 pub fn string2field(f: &Field, value: &str) -> Result<Vec<u8>> {
     match &f.sub_type {
         SubType::Enum(e) => {
-            let value = e
-                .values
-                .iter()
-                .find(|v| v.name == value)
-                .ok_or(format!("Value {} not found for enum {}", value, e.name))?;
-            string2field_raw(f, &value.value.to_string())
+            if let Some(v) = e.values.iter().find(|v| v.name == value) {
+                string2field_raw(f, &v.value.to_string())
+            } else {
+                i64::from_str(value)
+                    .map_err(|_| Error::from(format!("Value {} not found for enum {} and is not integer", value, e.name)))?;
+                string2field_raw(f, value)
+            }
         }
         _ => string2field_raw(f, value),
     }
@@ -169,15 +171,24 @@ pub fn string2field(f: &Field, value: &str) -> Result<Vec<u8>> {
 
 pub fn string2field_raw(f: &Field, value: &str) -> Result<Vec<u8>> {
     Ok(match &f.field_type {
-        Type::Int8 => value.parse::<i8>()?.to_ne_bytes().to_vec(),
-        Type::Int16 => value.parse::<i16>()?.to_ne_bytes().to_vec(),
-        Type::Int32 => value.parse::<i32>()?.to_ne_bytes().to_vec(),
-        Type::Int64 => value.parse::<i64>()?.to_ne_bytes().to_vec(),
-        Type::UInt8 => value.parse::<u8>()?.to_ne_bytes().to_vec(),
-        Type::UInt16 => value.parse::<u16>()?.to_ne_bytes().to_vec(),
-        Type::UInt32 => value.parse::<u32>()?.to_ne_bytes().to_vec(),
-        Type::UInt64 => value.parse::<u64>()?.to_ne_bytes().to_vec(),
-        Type::Double => value.parse::<f64>()?.to_ne_bytes().to_vec(),
+        Type::Int8 => i8::from_str(value)?.to_ne_bytes().to_vec(),
+        Type::Int16 => i16::from_str(value)?.to_ne_bytes().to_vec(),
+        Type::Int32 => i32::from_str(value)?.to_ne_bytes().to_vec(),
+        Type::Int64 => i64::from_str(value)?.to_ne_bytes().to_vec(),
+        Type::UInt8 => u8::from_str(value)?.to_ne_bytes().to_vec(),
+        Type::UInt16 => u16::from_str(value)?.to_ne_bytes().to_vec(),
+        Type::UInt32 => u32::from_str(value)?.to_ne_bytes().to_vec(),
+        Type::UInt64 => u64::from_str(value)?.to_ne_bytes().to_vec(),
+        Type::Double => f64::from_str(value)?.to_ne_bytes().to_vec(),
+        Type::Bytes(capacity) => {
+            if value.as_bytes().len() <= *capacity {
+                let mut blob = value.as_bytes().to_vec();
+                blob.resize(*capacity, 0);
+                blob
+            } else {
+                Err(Error::from("String overflow"))?
+            }
+        }
         _ => return Err(Error::from("Invalid field type")),
     })
 }
@@ -247,19 +258,39 @@ mod test {
         let cfg = tll::config::Config::from_values(&[("message.A", "a,b"), ("message.B", "c,d")]);
         let r = parse_params(&cfg);
         assert!(r.is_ok());
-        assert_eq!(r.unwrap(), [
-            MapParam{name: "A".to_string(), key: vec!["a".to_string(), "b".to_string()], erase: None},
-            MapParam{name: "B".to_string(), key: vec!["c".to_string(), "d".to_string()], erase: None},
-        ]);
+        assert_eq!(
+            r.unwrap(),
+            [
+                MapParam {
+                    name: "A".to_string(),
+                    key: vec!["a".to_string(), "b".to_string()],
+                    erase: None
+                },
+                MapParam {
+                    name: "B".to_string(),
+                    key: vec!["c".to_string(), "d".to_string()],
+                    erase: None
+                },
+            ]
+        );
     }
 
     #[test]
     fn test_params_subtree() {
-        let cfg = tll::config::Config::from_values(&[("message.A.key", "a,b"), ("message.A.erase-key", "c"), ("message.A.erase-value", "10")]);
+        let cfg = tll::config::Config::from_values(&[
+            ("message.A.key", "a,b"),
+            ("message.A.erase-key", "c"),
+            ("message.A.erase-value", "10"),
+        ]);
         let r = parse_params(&cfg);
         assert!(r.is_ok());
-        assert_eq!(r.unwrap(), [
-            MapParam{name: "A".to_string(), key: vec!["a".to_string(), "b".to_string()], erase: Some(("c".to_string(), "10".to_string()))},
-        ]);
+        assert_eq!(
+            r.unwrap(),
+            [MapParam {
+                name: "A".to_string(),
+                key: vec!["a".to_string(), "b".to_string()],
+                erase: Some(("c".to_string(), "10".to_string()))
+            },]
+        );
     }
 }

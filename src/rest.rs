@@ -1,5 +1,4 @@
 use std::ops::Deref;
-use std::str::FromStr;
 
 use bytes::BufMut;
 
@@ -10,23 +9,16 @@ use tll::bind::Binder;
 use tll::channel::base::*;
 use tll::channel::logic::Logic;
 use tll::config::{Config, ConfigValue};
-use tll::scheme::native::{Field, Scheme, Type};
+use tll::scheme::native::Scheme;
 use tll::{Error, Result};
 
 use crate::cache::*;
+use crate::filter::*;
 use crate::http_scheme;
 use crate::json::JSON;
 use crate::store::Storage;
 
 type IterType = std::iter::Flatten<std::collections::hash_map::IntoValues<i32, Map>>;
-
-#[derive(Default, Debug, Clone)]
-pub struct Filter {
-    pub msgid: i32,
-    pub offset: usize,
-    pub blob: Vec<u8>,
-    pub field: Option<Field>,
-}
 
 #[derive(Default)]
 pub struct Client {
@@ -54,8 +46,8 @@ pub struct LVRest {
     open_mode: ConfigValue<OpenMode>,
     messages: std::collections::HashMap<i32, Map>,
     messages_init: Vec<MapParam>,
-    filters: std::collections::HashMap<String, Filter>,
-    filters_init: Vec<(String, (String, String))>,
+    filters: std::collections::HashMap<String, FilterDecl>,
+    filters_init: Vec<FilterParam>,
     clients: std::collections::HashMap<u64, Client>,
     clients_drop: Vec<u64>,
     json: JSON,
@@ -120,18 +112,7 @@ impl ChannelImpl for LVRest {
 
         self.messages_init = parse_params(url)?;
 
-        for (key, cfg) in url.browse("filter.*") {
-            let name = &key["filter.".len()..];
-            if let Some(v) = cfg.get_self() {
-                let flt = v
-                    .trim()
-                    .split_once(".")
-                    .ok_or(Error::from(format!("Filter must be Message.field.path format, got '{}'", v)))?;
-                self.filters_init.push((name.to_owned(), (flt.0.to_owned(), flt.1.to_owned())))
-            } else {
-                return Err(Error::from(format!("Can not get value for {}", name)));
-            }
-        }
+        self.filters_init = parse_filters(url)?;
 
         if self.base().scheme_url.is_none() {
             return Err(Error::from("Channel needs scheme"));
@@ -162,7 +143,7 @@ impl ChannelImpl for LVRest {
         self.seq.set(-1);
         if let Some(scheme) = self.base.scheme_data.as_ref().map(Scheme::from) {
             self.messages = self.build_map(&scheme)?;
-            self.filters = self.build_filters(&scheme)?;
+            self.filters = build_filters(&self.filters_init, &scheme)?;
             self.json = JSON::new(scheme);
         } else {
             return Err(Error::from("Scheme is mandatory for aggregation channel"));
@@ -224,11 +205,7 @@ impl ChannelImpl for LVRest {
             for _ in 0..10 {
                 if let Some((_, mut v)) = client.iter.next() {
                     if let Some(flt) = client.filter.as_ref() {
-                        let data = v.msg.data();
-                        if data.len() < flt.offset + flt.blob.len() {
-                            continue;
-                        }
-                        if &data[flt.offset..flt.offset + flt.blob.len()] != &flt.blob {
+                        if !flt.matches(&v.msg) {
                             continue;
                         }
                     }
@@ -339,66 +316,6 @@ impl LVRest {
             r.insert(m.0, m.1);
         }
         Ok(r)
-    }
-
-    fn build_filters(&self, scheme: &Scheme) -> Result<std::collections::HashMap<String, Filter>> {
-        let mut r = std::collections::HashMap::<String, Filter>::new();
-        for (name, (mname, fname)) in &self.filters_init {
-            tll::debug!(self, "Prepare filter for {}: {}", name, mname);
-            let msg = scheme
-                .messages
-                .iter()
-                .find(|x| x.name == *mname)
-                .ok_or(Error::from(format!("Message {} not found", mname)))?;
-            let f = lookup_field(msg, fname)?;
-            check_field(&f)?;
-            r.insert(
-                name.clone(),
-                Filter {
-                    msgid: msg.msgid,
-                    offset: f.offset,
-                    blob: vec![],
-                    field: Some(f),
-                },
-            );
-        }
-        Ok(r)
-    }
-}
-
-fn map_int_err(_: std::num::ParseIntError) -> Error {
-    Error::from("Parse int error")
-}
-
-impl Filter {
-    pub fn fill(&self, value: &str) -> Result<Filter> {
-        let f = self.field.as_ref().ok_or(Error::from("Filter without field"))?;
-        let blob = match &f.field_type {
-            Type::Int8 => i8::from_str(value).map_err(map_int_err)?.to_ne_bytes()[..].to_vec(),
-            Type::Int16 => i16::from_str(value).map_err(map_int_err)?.to_ne_bytes()[..].to_vec(),
-            Type::Int32 => i32::from_str(value).map_err(map_int_err)?.to_ne_bytes()[..].to_vec(),
-            Type::Int64 => i64::from_str(value).map_err(map_int_err)?.to_ne_bytes()[..].to_vec(),
-            Type::UInt8 => u8::from_str(value).map_err(map_int_err)?.to_ne_bytes()[..].to_vec(),
-            Type::UInt16 => u16::from_str(value).map_err(map_int_err)?.to_ne_bytes()[..].to_vec(),
-            Type::UInt32 => u32::from_str(value).map_err(map_int_err)?.to_ne_bytes()[..].to_vec(),
-            Type::UInt64 => u64::from_str(value).map_err(map_int_err)?.to_ne_bytes()[..].to_vec(),
-            Type::Bytes(capacity) => {
-                if value.as_bytes().len() <= *capacity {
-                    let mut blob = value.as_bytes().to_vec();
-                    blob.resize(*capacity, 0);
-                    blob
-                } else {
-                    Err(Error::from("String overflow"))?
-                }
-            }
-            _ => Err(Error::from("Invalid type"))?,
-        };
-        Ok(Filter {
-            msgid: self.msgid,
-            offset: f.offset,
-            blob,
-            field: None,
-        })
     }
 }
 

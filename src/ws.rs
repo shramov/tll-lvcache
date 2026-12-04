@@ -13,9 +13,10 @@ use tll::scheme::native::Scheme;
 use tll::{Error, Result};
 
 use crate::cache::*;
+use crate::filter::*;
 use crate::http_scheme;
 use crate::json::JSON;
-use crate::rest::{Filter, OpenMode};
+use crate::rest::OpenMode;
 use crate::store::Storage;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -46,8 +47,8 @@ pub struct LVWS {
     open_mode: ConfigValue<OpenMode>,
     messages: std::collections::HashMap<i32, Map>,
     messages_init: Vec<MapParam>,
-    filters: std::collections::HashMap<String, Filter>,
-    filters_init: Vec<(String, (String, String))>,
+    filters: std::collections::HashMap<String, FilterDecl>,
+    filters_init: Vec<FilterParam>,
     clients: std::collections::HashMap<u64, Client>,
     clients_drop: Vec<u64>,
     json: JSON,
@@ -112,19 +113,7 @@ impl ChannelImpl for LVWS {
         self.open_mode = unsafe { &*(&self.seq as *const ConfigValue<i64> as *const ConfigValue<OpenMode>) }.clone();
 
         self.messages_init = parse_params(url)?;
-
-        for (key, cfg) in url.browse("filter.*") {
-            let name = &key["filter.".len()..];
-            if let Some(v) = cfg.get_self() {
-                let flt = v
-                    .trim()
-                    .split_once(".")
-                    .ok_or(Error::from(format!("Filter must be Message.field.path format, got '{}'", v)))?;
-                self.filters_init.push((name.to_owned(), (flt.0.to_owned(), flt.1.to_owned())))
-            } else {
-                return Err(Error::from(format!("Can not get value for {}", name)));
-            }
-        }
+        self.filters_init = parse_filters(url)?;
 
         if self.base().scheme_url.is_none() {
             return Err(Error::from("Channel needs scheme"));
@@ -155,7 +144,7 @@ impl ChannelImpl for LVWS {
         self.seq.set(-1);
         if let Some(scheme) = self.base.scheme_data.as_ref().map(Scheme::from) {
             self.messages = self.build_map(&scheme)?;
-            self.filters = self.build_filters(&scheme)?;
+            self.filters = build_filters(&self.filters_init, &scheme)?;
             self.json = JSON::new(scheme);
         } else {
             return Err(Error::from("Scheme is mandatory for aggregation channel"));
@@ -223,11 +212,7 @@ impl ChannelImpl for LVWS {
                 if client.state == ClientState::Cache {
                     if let Some((_, mut v)) = client.base.iter.next() {
                         if let Some(flt) = client.base.filter.as_ref() {
-                            let data = v.msg.data();
-                            if data.len() < flt.offset + flt.blob.len() {
-                                continue;
-                            }
-                            if &data[flt.offset..flt.offset + flt.blob.len()] != &flt.blob {
+                            if !flt.matches(&v.msg) {
                                 continue;
                             }
                         }
@@ -412,30 +397,6 @@ impl LVWS {
             let m =
                 Map::new(scheme, param).map_err(|e| Error::from(format!("Failed to build message '{}': {}", param.name, e)))?;
             r.insert(m.0, m.1);
-        }
-        Ok(r)
-    }
-
-    fn build_filters(&self, scheme: &Scheme) -> Result<std::collections::HashMap<String, Filter>> {
-        let mut r = std::collections::HashMap::<String, Filter>::new();
-        for (name, (mname, fname)) in &self.filters_init {
-            tll::debug!(self, "Prepare filter for {}: {}", name, mname);
-            let msg = scheme
-                .messages
-                .iter()
-                .find(|x| x.name == *mname)
-                .ok_or(Error::from(format!("Message {} not found", mname)))?;
-            let f = lookup_field(msg, fname)?;
-            check_field(&f)?;
-            r.insert(
-                name.clone(),
-                Filter {
-                    msgid: msg.msgid,
-                    offset: f.offset,
-                    blob: vec![],
-                    field: Some(f),
-                },
-            );
         }
         Ok(r)
     }

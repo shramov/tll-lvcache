@@ -10,6 +10,7 @@ use std::ops::Deref;
 
 pub mod block_scheme;
 pub mod cache;
+pub mod filter;
 pub mod http_scheme;
 pub mod json;
 pub mod rest;
