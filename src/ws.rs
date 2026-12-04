@@ -45,6 +45,7 @@ pub struct LVWS {
     base: Base,
     seq: ConfigValue<i64>,
     open_mode: ConfigValue<OpenMode>,
+    max_queue: usize,
     messages: std::collections::HashMap<i32, Map>,
     messages_init: Vec<MapParam>,
     filters: std::collections::HashMap<String, FilterDecl>,
@@ -132,6 +133,8 @@ impl ChannelImpl for LVWS {
         if let Some(name) = url.get("filename") {
             self.storage = Some(Storage::new(name, &self.base)?);
         }
+
+        self.max_queue = url.get_typed("queue-size", 10000usize)?;
 
         Ok(())
     }
@@ -284,8 +287,16 @@ impl LVWS {
         let mut v = Rc::new(Body::new(msg.into()));
         let mut output = self.output[0];
 
+        let mut pending = false;
         for client in self.clients.values_mut() {
             if client.full {
+                if client.queue.len() >= self.max_queue {
+                    tll::info!(&self.base.logger, "Client {} queue overflow, disconnect", client.base.addr);
+                    self.clients_drop.push(client.base.addr);
+                    Self::client_disconnect(self.msgid_disconnect, &mut self.output, client);
+                    pending = true;
+                    continue;
+                }
                 client.queue.push_back(v.clone());
                 if client.state == ClientState::Online {
                     client.state = ClientState::Queue;
@@ -305,14 +316,27 @@ impl LVWS {
                             if let Err(e) = output.post(&msg) {
                                 if e.code == Some(tll::result::EAGAIN) {
                                     self.clients_drop.push(client.base.addr);
+                                    Self::client_disconnect(self.msgid_disconnect, &mut self.output, client);
+                                    pending = true;
                                 }
                             }
                         }
                     }
-                    _ => client.queue.push_back(v.clone()),
+                    _ => {
+                        if client.queue.len() >= self.max_queue {
+                            tll::info!(&self.base.logger, "Client {} queue overflow, disconnect", client.base.addr);
+                            self.clients_drop.push(client.base.addr);
+                            Self::client_disconnect(self.msgid_disconnect, &mut self.output, client);
+                            pending = true;
+                            continue;
+                        }
+                        client.queue.push_back(v.clone());
+                    }
                 }
             }
         }
+
+        if pending { self.update_pending(); }
 
         Ok(())
     }
@@ -355,23 +379,20 @@ impl LVWS {
                     queue: Default::default(),
                 },
             );
-            self.update_dcaps(DCaps::Process | DCaps::Pending, DCaps::Process | DCaps::Pending);
         } else if m == self.msgid_disconnect {
             if self.clients.get(&addr).is_some() {
                 self.clients_drop.push(addr);
-                self.update_pending()
             }
         } else if m == self.msgid_write_full {
             if let Some(c) = self.clients.get_mut(&addr) {
                 c.full = true;
-                self.update_pending()
             }
         } else if m == self.msgid_write_ready {
             if let Some(c) = self.clients.get_mut(&addr) {
                 c.full = false;
-                self.update_pending()
             }
         }
+        self.update_pending();
         Ok(())
     }
 
@@ -388,6 +409,11 @@ impl LVWS {
             },
             DCaps::Process | DCaps::Pending,
         );
+    }
+
+    fn client_disconnect(msgid: i32, output: &mut Logic, client: &Client) {
+        let mut c = output[0];
+        let _ = c.post(Message::new().set_type(MsgType::Control).set_msgid(msgid).set_addr(client.base.addr));
     }
 
     fn build_map(&self, scheme: &Scheme) -> Result<std::collections::HashMap<i32, Map>> {
