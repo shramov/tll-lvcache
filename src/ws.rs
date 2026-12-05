@@ -214,10 +214,8 @@ impl ChannelImpl for LVWS {
                 }
                 if client.state == ClientState::Cache {
                     if let Some((_, mut v)) = client.base.iter.next() {
-                        if let Some(flt) = client.base.filter.as_ref() {
-                            if !flt.matches(&v.msg) {
-                                continue;
-                            }
+                        if !client.base.filter_matches(&v.msg) {
+                            continue;
                         }
 
                         client.base.seq += 1;
@@ -289,6 +287,10 @@ impl LVWS {
 
         let mut pending = false;
         for client in self.clients.values_mut() {
+            if !client.base.filter_matches(&v.msg) {
+                continue;
+            }
+
             if client.full {
                 if client.queue.len() >= self.max_queue {
                     tll::info!(&self.base.logger, "Client {} queue overflow, disconnect", client.base.addr);

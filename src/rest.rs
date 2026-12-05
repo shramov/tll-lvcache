@@ -29,6 +29,16 @@ pub struct Client {
     pub filter: Option<Filter>,
 }
 
+impl Client {
+    pub fn filter_matches(&self, msg: &Message) -> bool {
+        if let Some(flt) = self.filter.as_ref() {
+            flt.matches(&msg)
+        } else {
+            true
+        }
+    }
+}
+
 #[repr(transparent)]
 #[derive(Debug, Default, Copy, Clone)]
 pub struct OpenMode(i64);
@@ -204,10 +214,8 @@ impl ChannelImpl for LVRest {
             let mut last = PostFlags::More;
             for _ in 0..10 {
                 if let Some((_, mut v)) = client.iter.next() {
-                    if let Some(flt) = client.filter.as_ref() {
-                        if !flt.matches(&v.msg) {
-                            continue;
-                        }
+                    if !client.filter_matches(&v.msg) {
+                        continue;
                     }
 
                     self.buf.put_u8(if client.sent == 0 { b'[' } else { b',' });
