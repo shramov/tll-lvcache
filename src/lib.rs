@@ -119,7 +119,7 @@ impl ChannelImpl for LVCache {
 
         self.seq = -1;
         if let Some(scheme) = self.base().scheme_data.as_ref() {
-            self.messages = self.build_map(&Scheme::from(scheme))?;
+            self.messages = build_map(&self.messages_init, &Scheme::from(scheme))?;
         } else {
             return Err(Error::from("Scheme is mandatory for aggregation channel"));
         }
@@ -189,17 +189,6 @@ impl LVCache {
             }
         }
         Ok(())
-    }
-
-    fn build_map(&self, scheme: &tll::scheme::native::Scheme) -> Result<std::collections::HashMap<i32, Map>> {
-        let mut r = std::collections::HashMap::<i32, Map>::new();
-        for param in &self.messages_init {
-            tll::debug!(self, "Prepare map for {}", param.name);
-            let m =
-                Map::new(scheme, param).map_err(|e| Error::from(format!("Failed to build message '{}': {}", param.name, e)))?;
-            r.insert(m.0, m.1);
-        }
-        Ok(r)
     }
 }
 

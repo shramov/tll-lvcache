@@ -118,6 +118,16 @@ impl Map {
     }
 }
 
+pub fn build_map(params: &[MapParam], scheme: &Scheme) -> Result<MapMap> {
+    let mut maps = MapMap::new();
+    for param in params {
+        let (msgid, map) =
+            Map::new(scheme, param).map_err(|e| Error::from(format!("Failed to build message '{}': {}", param.name, e)))?;
+        maps.insert(msgid, map);
+    }
+    Ok(maps)
+}
+
 pub fn parse_params(config: &tll::config::Config) -> Result<Vec<MapParam>> {
     config
         .browse("message.*")
