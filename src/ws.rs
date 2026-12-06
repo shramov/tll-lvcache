@@ -213,17 +213,14 @@ impl ChannelImpl for LVWS {
                     break;
                 }
                 if client.state == ClientState::Cache {
-                    if let Some((_, mut v)) = client.base.iter.next() {
+                    if let Some((_, v)) = client.base.iter.next() {
                         if !client.base.filter_matches(&v.msg) {
                             continue;
                         }
 
                         client.base.seq += 1;
-                        if v.json.is_none() {
-                            let json = self.json.encode(&v.msg)?.to_vec();
-                            unsafe { get_mut_unchecked(&mut v) }.json = Some(json);
-                        }
-                        if let Some(j) = v.json.as_ref() {
+                        let j = v.get_json(&mut self.json);
+                        if j.len() > 0 {
                             let mut msg = Message::new();
                             msg.set_addr(client.base.addr);
                             msg.set_data(&j);
@@ -237,13 +234,10 @@ impl ChannelImpl for LVWS {
                         };
                     }
                 } else if client.state == ClientState::Queue {
-                    if let Some(mut v) = client.queue.pop_front() {
-                        client.base.seq += v.msg.seq;
-                        if v.json.is_none() {
-                            let json = self.json.encode(&v.msg)?.to_vec();
-                            unsafe { get_mut_unchecked(&mut v) }.json = Some(json);
-                        }
-                        if let Some(j) = v.json.as_ref() {
+                    if let Some(v) = client.queue.pop_front() {
+                        let j = v.get_json(&mut self.json);
+                        client.base.seq = v.msg.seq;
+                        if j.len() > 0 {
                             let mut msg = Message::new();
                             msg.set_addr(client.base.addr);
                             msg.set_data(&j);
@@ -267,11 +261,6 @@ impl ChannelImpl for LVWS {
     }
 }
 
-// std::rc::Rc::get_mut_unchecked
-unsafe fn get_mut_unchecked<T>(this: &mut std::rc::Rc<T>) -> &mut T {
-    &mut *(std::rc::Rc::as_ptr(this) as *mut T)
-}
-
 impl LVWS {
     fn on_input(&mut self, msg: &Message) -> Result<()> {
         if msg.get_type() != MsgType::Data {
@@ -282,7 +271,7 @@ impl LVWS {
             entry.update(msg)?;
         }
 
-        let mut v = Rc::new(Body::new(msg.into()));
+        let v = Rc::new(Body::new(msg.into()));
         let mut output = self.output[0];
 
         let mut pending = false;
@@ -307,11 +296,8 @@ impl LVWS {
                 match client.state {
                     ClientState::Online => {
                         client.base.seq += v.msg.seq;
-                        if v.json.is_none() {
-                            let json = self.json.encode(&v.msg)?.to_vec();
-                            unsafe { get_mut_unchecked(&mut v) }.json = Some(json);
-                        }
-                        if let Some(j) = v.json.as_ref() {
+                        let j = v.get_json(&mut self.json);
+                        if j.len() > 0 {
                             let mut msg = Message::new();
                             msg.set_addr(client.base.addr);
                             msg.set_data(&j);
@@ -338,7 +324,9 @@ impl LVWS {
             }
         }
 
-        if pending { self.update_pending(); }
+        if pending {
+            self.update_pending();
+        }
 
         Ok(())
     }

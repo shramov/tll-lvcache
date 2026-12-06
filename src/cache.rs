@@ -1,3 +1,4 @@
+use std::cell::OnceCell;
 use std::ops::Deref;
 use std::rc::Rc;
 use std::str::FromStr;
@@ -12,7 +13,7 @@ pub type Key = Vec<u8>;
 #[derive(Debug, Clone)]
 pub struct Body {
     pub msg: OwnedMessage,
-    pub json: Option<Vec<u8>>,
+    pub json: OnceCell<Vec<u8>>,
 }
 
 impl Deref for Body {
@@ -25,7 +26,15 @@ impl Deref for Body {
 
 impl Body {
     pub fn new(msg: OwnedMessage) -> Self {
-        Self { msg, json: None }
+        Self {
+            msg,
+            json: Default::default(),
+        }
+    }
+
+    // TODO: Handle errors
+    pub fn get_json(&self, encoder: &mut crate::json::JSON) -> &Vec<u8> {
+        self.json.get_or_init(|| encoder.encode(self.msg.deref()).unwrap_or("{\"error\": \"Invalid JSON\"}".as_bytes()).to_vec())
     }
 }
 

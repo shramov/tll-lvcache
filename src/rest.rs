@@ -213,7 +213,7 @@ impl ChannelImpl for LVRest {
             self.buf.clear();
             let mut last = PostFlags::More;
             for _ in 0..10 {
-                if let Some((_, mut v)) = client.iter.next() {
+                if let Some((_, v)) = client.iter.next() {
                     if !client.filter_matches(&v.msg) {
                         continue;
                     }
@@ -221,14 +221,10 @@ impl ChannelImpl for LVRest {
                     self.buf.put_u8(if client.sent == 0 { b'[' } else { b',' });
                     client.sent += 1;
                     client.seq += 1;
-                    if v.json.is_none() {
-                        let json = self.json.encode(&v.msg)?.to_vec();
-                        unsafe { get_mut_unchecked(&mut v) }.json = Some(json);
-                    }
-                    if let Some(j) = v.json.as_ref() {
-                        self.buf.reserve(j.len());
-                        self.buf.put_slice(j);
-                    }
+                    let j = v.get_json(&mut self.json); // TODO: Handle errors
+
+                    self.buf.reserve(j.len());
+                    self.buf.put_slice(j);
                 } else {
                     last = PostFlags::empty();
                     self.clients_drop.push(client.addr);
@@ -252,11 +248,6 @@ impl ChannelImpl for LVRest {
         }
         Ok(0)
     }
-}
-
-// std::rc::Rc::get_mut_unchecked
-unsafe fn get_mut_unchecked<T>(this: &mut std::rc::Rc<T>) -> &mut T {
-    &mut *(std::rc::Rc::as_ptr(this) as *mut T)
 }
 
 impl LVRest {
